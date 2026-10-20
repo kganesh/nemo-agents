@@ -1,0 +1,73 @@
+# NeMo Guardrails config for the multi-agent gateway.
+#
+# This config is used in "check mode" only: the orchestrator calls
+# LLMRails.generate_async(options={"rails": [...]}) to run input or output
+# rails as a policy service. Guardrails never generates the answer itself;
+# the LangGraph agents do. That keeps rails stateless and the graph in charge
+# of routing.
+#
+# Model endpoints default to NVIDIA's hosted API catalog. For self-hosted NIMs,
+# set the *_BASE_URL env vars (see .env.example); app/guardrails.py rewrites
+# `parameters.base_url` at load time so this file stays environment-agnostic.
+
+colang_version: "1.0"
+
+models:
+  # Main model: used by the `self check output` execution rail.
+  - type: main
+    engine: nim
+    model: meta/llama-3.3-70b-instruct
+    parameters:
+      temperature: 0.0
+
+  # Small, cheap model for intent routing (custom `classify intent` rail).
+  - type: intent_router
+    engine: nim
+    model: meta/llama-3.1-8b-instruct
+    parameters:
+      temperature: 0.0
+      max_tokens: 8
+
+  # NemoGuard NIMs.
+  - type: content_safety
+    engine: nim
+    model: nvidia/llama-3.1-nemoguard-8b-content-safety
+
+  - type: topic_control
+    engine: nim
+    model: nvidia/llama-3.1-nemoguard-8b-topic-control
+
+instructions:
+  - type: general
+    content: |
+      You are the policy layer for an internal platform-engineering assistant.
+      The assistant answers questions about cloud infrastructure, distributed
+      systems, observability, data engineering, and software architecture.
+
+rails:
+  input:
+    flows:
+      # Order matters: cheapest/deterministic first, then model-based.
+      - check input length
+      - content safety check input $model=content_safety
+      - topic safety check input $model=topic_control
+      # Last: only on-topic, safe input reaches the router.
+      - classify intent
+
+  output:
+    flows:
+      # Deterministic execution rail: secrets / credential leakage.
+      - check secret leakage
+      - content safety check output $model=content_safety
+      - self check output
+
+  config:
+    content_safety:
+      multilingual:
+        enabled: false
+
+# The gateway identifies the blocking rail from the activated-rails log
+# (`stop: true`), so canned refusals are fine here.
+enable_rails_exceptions: false
+
+lowest_temperature: 0.0

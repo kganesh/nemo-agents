@@ -1,0 +1,10 @@
+# Runtime (versions verified together on Python 3.13)
+nemoguardrails==0.24.1
+langgraph==1.2.16
+langchain-core==1.6.12
+langchain-nvidia-ai-endpoints==1.5.0
+pydantic==2.13.5
+pydantic-settings==2.16.0
+
+# Production checkpointer (swap InMemorySaver for AsyncPostgresSaver)
+# langgraph-checkpoint-postgres

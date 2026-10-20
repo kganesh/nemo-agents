@@ -1,0 +1,58 @@
+# Colang 1.0 flows for the multi-agent gateway.
+#
+# Library flows (content safety, topic safety, self check output) are wired in
+# config.yml. This file holds the project-specific rails:
+#   - input:  check input length, classify intent (routing)
+#   - output: check secret leakage (deterministic execution rail)
+#
+# Custom actions live in actions.py next to this file and are auto-registered.
+
+# ---------------------------------------------------------------------------
+# Canned bot messages
+# ---------------------------------------------------------------------------
+
+define bot refuse to respond
+  "I'm sorry, I can't help with that request."
+
+define bot inform input too long
+  "That request is too long to process. Please shorten it and try again."
+
+define bot inform off topic
+  "I can only help with cloud infrastructure, distributed systems, observability, data engineering, and software architecture."
+
+define bot inform output withheld
+  "The generated response was withheld because it appeared to contain credentials or secrets."
+
+# ---------------------------------------------------------------------------
+# Input rails
+# ---------------------------------------------------------------------------
+
+# Cheap deterministic guard against prompt-stuffing before any model call.
+define flow check input length
+  $ok = execute check_input_length(max_chars=4000)
+  if not $ok
+    bot inform input too long
+    stop
+
+# Intent routing. Runs last in the input chain, so only safe, on-topic input
+# gets here. Sets $intent, which the gateway reads back via `output_vars`.
+#   research -> ResearchAgent -> SynthesizerAgent
+#   direct   -> SynthesizerAgent only (rewrite / summarize supplied text)
+#   off_topic-> refused (defence in depth behind the topic-control NIM)
+define flow classify intent
+  $intent = execute classify_intent
+  if $intent == "off_topic"
+    bot inform off topic
+    stop
+
+# ---------------------------------------------------------------------------
+# Output / execution rails
+# ---------------------------------------------------------------------------
+
+# Applied to every agent hand-off and to the final answer. Deterministic, so
+# it runs before the model-based checks.
+define flow check secret leakage
+  $clean = execute check_secret_leakage
+  if not $clean
+    bot inform output withheld
+    stop
