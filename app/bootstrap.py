@@ -32,8 +32,10 @@ def build_graph(
 
     orchestrator = GuardedOrchestrator(
         gateway,
-        ResearchAgent(research_llm, retriever=retriever, timeout_s=settings.agent_timeout_s),
+        ResearchAgent(research_llm, timeout_s=settings.agent_timeout_s),
         SynthesizerAgent(synthesizer_llm, timeout_s=settings.agent_timeout_s),
+        retriever=retriever,
+        retrieval_top_k=settings.retrieval_top_k,
         max_research_attempts=settings.max_research_attempts,
     )
     return orchestrator.compile(checkpointer=checkpointer)

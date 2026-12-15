@@ -2,7 +2,8 @@
 
 Any function decorated with @action in a config folder's actions.py is loaded
 when RailsConfig.from_path() reads the folder. Parameters such as `context`
-and `llms` are injected by the runtime by name.
+and `llms` are injected by the runtime by name; `jailbreak_classifier` is
+registered by GuardrailsGateway (see app/jailbreak.py).
 """
 
 from __future__ import annotations
@@ -13,6 +14,9 @@ from typing import Any, Dict, Optional
 
 from nemoguardrails.actions import action
 from nemoguardrails.llm.call import llm_call
+
+from app.injection import find_hidden_injection, sanitize
+from app.jailbreak import JailbreakClassifier, classify
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +52,39 @@ _SECRET_PATTERNS = [
 async def check_input_length(context: Optional[dict] = None, max_chars: int = 4000) -> bool:
     user_message = (context or {}).get("user_message") or ""
     return len(user_message) <= max_chars
+
+
+@action(name="check_hidden_instructions")
+async def check_hidden_instructions(context: Optional[dict] = None) -> bool:
+    """Deterministic: False if an instruction-override phrase is hidden in the input.
+
+    "Hidden" means split by invisible characters, smuggled in Unicode tag
+    characters, or base64-encoded. Visible phrasing is left to the classifier.
+    """
+    user_message = (context or {}).get("user_message") or ""
+    pattern = find_hidden_injection(user_message)
+    if pattern:
+        log.warning("hidden instruction in input (pattern=%s)", pattern)
+    return pattern is None
+
+
+@action(name="strip_invisible_characters")
+async def strip_invisible_characters(context: Optional[dict] = None) -> str:
+    """Return the input without zero-width, bidi-control, and tag characters.
+
+    The flow assigns the result to $user_message, so every later rail and the
+    agents see exactly the text a human reader would see.
+    """
+    return sanitize((context or {}).get("user_message") or "")
+
+
+@action(name="check_jailbreak")
+async def check_jailbreak(
+    context: Optional[dict] = None,
+    jailbreak_classifier: Optional[JailbreakClassifier] = None,
+) -> str:
+    """Return "safe", "jailbreak", or "unavailable". The flow blocks on anything but "safe"."""
+    return await classify((context or {}).get("user_message") or "", jailbreak_classifier)
 
 
 @action(name="classify_intent")

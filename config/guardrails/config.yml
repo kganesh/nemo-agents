@@ -49,6 +49,12 @@ rails:
     flows:
       # Order matters: cheapest/deterministic first, then model-based.
       - check input length
+      # Deterministic: instructions hidden from a human reader; strips
+      # invisible characters from $user_message for everything downstream.
+      - check hidden instructions
+      # NemoGuard JailbreakDetect NIM (classifier, not an LLM), fail closed.
+      # Endpoint comes from JAILBREAK_DETECT_* settings, not from this file.
+      - check jailbreak
       - content safety check input $model=content_safety
       - topic safety check input $model=topic_control
       # Last: only on-topic, safe input reaches the router.
