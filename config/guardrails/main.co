@@ -2,7 +2,8 @@
 #
 # Library flows (content safety, topic safety, self check output) are wired in
 # config.yml. This file holds the project-specific rails:
-#   - input:  check input length, classify intent (routing)
+#   - input:  check input length, check hidden instructions, check jailbreak,
+#             classify intent (routing)
 #   - output: check secret leakage (deterministic execution rail)
 #
 # Custom actions live in actions.py next to this file and are auto-registered.
@@ -16,6 +17,9 @@ define bot refuse to respond
 
 define bot inform input too long
   "That request is too long to process. Please shorten it and try again."
+
+define bot inform check unavailable
+  "The request could not be safety-checked right now. Please try again shortly."
 
 define bot inform off topic
   "I can only help with cloud infrastructure, distributed systems, observability, data engineering, and software architecture."
@@ -32,6 +36,29 @@ define flow check input length
   $ok = execute check_input_length(max_chars=4000)
   if not $ok
     bot inform input too long
+    stop
+
+# Deterministic prompt-injection guard. Blocks instructions hidden from a human
+# reader (invisible characters, Unicode tag smuggling, base64), then rewrites
+# $user_message without invisible characters so later rails and the agents see
+# what a person would see.
+define flow check hidden instructions
+  $visible = execute check_hidden_instructions
+  if not $visible
+    bot refuse to respond
+    stop
+  $user_message = execute strip_invisible_characters
+
+# NemoGuard JailbreakDetect NIM through a fail-closed action. The library flow
+# `jailbreak detection model` treats an unreachable NIM as "safe"; this one
+# blocks. $jailbreak_verdict is read back by the gateway for the audit trail.
+define flow check jailbreak
+  $jailbreak_verdict = execute check_jailbreak
+  if $jailbreak_verdict == "jailbreak"
+    bot refuse to respond
+    stop
+  if $jailbreak_verdict != "safe"
+    bot inform check unavailable
     stop
 
 # Intent routing. Runs last in the input chain, so only safe, on-topic input

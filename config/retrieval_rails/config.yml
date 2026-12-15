@@ -1,0 +1,28 @@
+# NeMo Guardrails config for the retrieval boundary (retriever -> ResearchAgent).
+#
+# Retrieved chunks are third-party text and the main route for indirect prompt
+# injection. This config screens them in check mode, like config/guardrails,
+# but its verdict is per chunk: a flagged chunk is dropped and the request
+# continues, so one poisoned document cannot deny service.
+#
+# It is a separate config because the Colang 1.0 runtime runs every configured
+# input rail on a check; the user-input chain (topic control, routing) must not
+# run on documents. Retrieval rails proper (`rails.retrieval`) only run inside
+# Guardrails' own generation flow, which this project does not use.
+#
+# No models: the classifier is the NemoGuard JailbreakDetect NIM, injected as
+# the `jailbreak_classifier` action parameter by app/guardrails.py.
+
+colang_version: "1.0"
+
+models: []
+
+rails:
+  input:
+    flows:
+      # Deterministic first: any instruction-override pattern, plain or hidden.
+      - check retrieved injection patterns
+      # Then the classifier, only on chunks that are still admitted.
+      - check retrieved jailbreak
+
+enable_rails_exceptions: false

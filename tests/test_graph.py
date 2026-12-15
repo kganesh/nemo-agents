@@ -8,39 +8,19 @@ from __future__ import annotations
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
-from nemoguardrails.integrations.langchain.llm_adapter import LangChainLLMAdapter
 
 from app.bootstrap import build_graph
 from app.graph import AGENT_FAILURE_MESSAGE
 from app.guardrails import GUARD_UNAVAILABLE, GuardrailsGateway
-from app.settings import Settings
 from app.state import Route
-from tests.fakes import ScriptedAgentLLM, ScriptedGuardLLM
+from tests.conftest import make_graph
+from tests.fakes import ScriptedAgentLLM
 
 pytestmark = pytest.mark.asyncio
 
 CLEAN_NOTES = "## Key findings\n- Tail sampling needs a stateful collector tier [model knowledge]"
 LEAKY_NOTES = "## Key findings\n- Use AKIAABCDEFGHIJKLMNOP for the collector exporter"
 ANSWER = "Tail-based sampling keeps complete error traces at the cost of a stateful collector tier."
-
-
-@pytest.fixture(scope="module")
-def settings() -> Settings:
-    return Settings(nvidia_api_key=None, max_research_attempts=2, guard_timeout_s=10)
-
-
-@pytest.fixture(scope="module")
-def gateway(settings) -> GuardrailsGateway:
-    gw = GuardrailsGateway.from_settings(settings)
-    fake = LangChainLLMAdapter(ScriptedGuardLLM())
-    gw.rails.update_llm(fake)
-    gw.rails.register_action_param("llms", {"intent_router": fake, "content_safety": fake, "topic_control": fake})
-    return gw
-
-
-def make_graph(settings, gateway, research: list[str], synth: list[str], **kw):
-    r, s = ScriptedAgentLLM(responses=research, seen=[]), ScriptedAgentLLM(responses=synth, seen=[])
-    return build_graph(settings, gateway=gateway, research_llm=r, synthesizer_llm=s, **kw), r, s
 
 
 async def test_research_route_end_to_end(settings, gateway):

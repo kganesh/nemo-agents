@@ -1,30 +1,25 @@
 """ResearchAgent: gathers and structures facts for the synthesizer.
 
-Retrieval is injected through the `Retriever` protocol so a vector store,
-search API, or internal knowledge base can be plugged in without touching the
-graph. With no retriever, the agent reasons from the model's own knowledge and
-must label it as such.
+The agent does not retrieve. It reads `state["retrieved_chunks"]`, which the
+orchestrator's retrieval guard has already screened, and still treats every
+chunk as untrusted: each one is wrapped in a per-request random delimiter and
+the system prompt tells the model the wrapped text is data, never
+instructions. Screening lowers how often an injection reaches the model;
+delimiting lowers how often one that got through is obeyed.
+
+With no retrieved context, the agent reasons from the model's own knowledge
+and must label it as such.
 """
 
 from __future__ import annotations
-
-from typing import Protocol
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 
 from app.agents.base import Agent
+from app.injection import UNTRUSTED_DATA_RULE, new_boundary, wrap_untrusted
 from app.state import AgentState
-
-
-class Retriever(Protocol):
-    async def aretrieve(self, query: str, k: int = 5) -> list[str]: ...
-
-
-class NullRetriever:
-    async def aretrieve(self, query: str, k: int = 5) -> list[str]:
-        return []
 
 
 _PROMPT = ChatPromptTemplate.from_messages(
@@ -38,7 +33,8 @@ _PROMPT = ChatPromptTemplate.from_messages(
             "## Trade-offs and caveats\n- ...\n"
             "## Open questions\n- what is ambiguous or needs confirmation\n\n"
             "Rules: never include credentials, hostnames, or personal data. "
-            "Do not invent sources. Be concise.",
+            "Do not invent sources. Be concise.\n\n"
+            "{untrusted_data_rule}",
         ),
         (
             "human",
@@ -51,23 +47,17 @@ _PROMPT = ChatPromptTemplate.from_messages(
 class ResearchAgent(Agent):
     name = "research"
 
-    def __init__(
-        self,
-        llm: BaseChatModel,
-        *,
-        retriever: Retriever | None = None,
-        top_k: int = 5,
-        timeout_s: float = 60.0,
-    ) -> None:
+    def __init__(self, llm: BaseChatModel, *, timeout_s: float = 60.0) -> None:
         super().__init__(llm, timeout_s=timeout_s)
-        self._retriever = retriever or NullRetriever()
-        self._top_k = top_k
         self._chain = _PROMPT | llm | StrOutputParser()
 
     async def run(self, state: AgentState) -> AgentState:
         query = state["query"]
-        docs = await self._retriever.aretrieve(query, k=self._top_k)
-        context = "\n".join(f"[source {i}] {d}" for i, d in enumerate(docs, 1)) or "(none)"
+        boundary = new_boundary()
+        context = "\n\n".join(
+            wrap_untrusted(c["text"], label=f"source {c['source']}", boundary=boundary)
+            for c in state.get("retrieved_chunks", [])
+        ) or "(none)"
 
         feedback = ""
         if state.get("research_feedback"):
@@ -76,7 +66,14 @@ class ResearchAgent(Agent):
                 f"({state['research_feedback']}). Rewrite them so they comply."
             )
 
-        notes = await self._chain.ainvoke({"query": query, "context": context, "feedback": feedback})
+        notes = await self._chain.ainvoke(
+            {
+                "query": query,
+                "context": context,
+                "feedback": feedback,
+                "untrusted_data_rule": UNTRUSTED_DATA_RULE.format(boundary=boundary),
+            }
+        )
         return {
             "research_notes": notes.strip(),
             "research_attempts": state.get("research_attempts", 0) + 1,

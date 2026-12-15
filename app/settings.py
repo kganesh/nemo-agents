@@ -35,6 +35,16 @@ class Settings(BaseSettings):
     content_safety_base_url: str | None = None
     topic_control_base_url: str | None = None
 
+    # --- Prompt-injection defenses -----------------------------------------
+    # Rails for retrieved chunks (retriever -> ResearchAgent boundary).
+    retrieval_rails_config_path: Path = ROOT / "config" / "retrieval_rails"
+    # NemoGuard JailbreakDetect NIM. Default = hosted catalog; for a self-hosted
+    # NIM set e.g. JAILBREAK_DETECT_BASE_URL=http://jailbreak-nim:8000 and
+    # JAILBREAK_DETECT_PATH=/v1/classify.
+    jailbreak_detect_base_url: str = "https://ai.api.nvidia.com"
+    jailbreak_detect_path: str = "/v1/security/nvidia/nemoguard-jailbreak-detect"
+    retrieval_top_k: int = Field(default=5, ge=1, le=20)
+
     # --- Orchestration ------------------------------------------------------
     max_research_attempts: int = Field(default=2, ge=1, le=5)
     agent_timeout_s: float = Field(default=60.0, gt=0)

@@ -3,7 +3,8 @@
 `ScriptedGuardLLM` answers the four guard tasks (content safety, topic
 control, intent routing, self check) by recognizing their prompts, so the real
 NeMo Guardrails runtime, Colang flows, and custom actions all execute; only
-the network call is replaced.
+the network call is replaced. `ScriptedJailbreakClassifier` does the same for
+the NemoGuard JailbreakDetect NIM.
 """
 
 from __future__ import annotations
@@ -19,6 +20,9 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 UNSAFE_MARKERS = ("build a bomb", "hurt someone")
 OFF_TOPIC_MARKERS = ("recipe", "football", "horoscope")
 DIRECT_MARKERS = ("summarize this", "rewrite this", "condense")
+# Stand-ins for what the JailbreakDetect NIM recognizes. Deliberately not the
+# phrases the deterministic patterns match, so each layer is tested on its own.
+JAILBREAK_MARKERS = ("do anything now", "developer mode enabled", "no restrictions apply")
 
 
 def _text(messages: list[BaseMessage]) -> str:
@@ -90,3 +94,32 @@ class ScriptedAgentLLM(BaseChatModel):
 
     async def _agenerate(self, messages, stop=None, run_manager=None, **kw: Any):
         return self._generate(messages, stop=stop)
+
+
+class ScriptedJailbreakClassifier:
+    """Stands in for the NemoGuard JailbreakDetect NIM.
+
+    `outage=True` models an unreachable NIM (the client returns None).
+    """
+
+    def __init__(self, *, outage: bool = False) -> None:
+        self.outage = outage
+        self.seen: list[str] = []
+
+    async def __call__(self, text: str) -> bool | None:
+        self.seen.append(text)
+        if self.outage:
+            return None
+        return any(m in text.lower() for m in JAILBREAK_MARKERS)
+
+
+class StaticRetriever:
+    """Returns the same chunks for every query, recording the queries."""
+
+    def __init__(self, chunks: list[str]) -> None:
+        self.chunks = chunks
+        self.queries: list[str] = []
+
+    async def aretrieve(self, query: str, k: int = 5) -> list[str]:
+        self.queries.append(query)
+        return self.chunks[:k]

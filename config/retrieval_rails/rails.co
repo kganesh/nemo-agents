@@ -1,0 +1,12 @@
+# Colang 1.0 flows for the retrieval boundary.
+#
+# The gateway passes the chunks as the context variable $retrieved_chunks and
+# reads $chunk_verdicts back: one entry per chunk, None = admitted, otherwise
+# the name of the rail that dropped it. These flows never `stop`: dropping a
+# chunk is the enforcement, and the request carries on with what is left.
+
+define flow check retrieved injection patterns
+  $chunk_verdicts = execute scan_retrieved_chunks
+
+define flow check retrieved jailbreak
+  $chunk_verdicts = execute classify_retrieved_chunks
